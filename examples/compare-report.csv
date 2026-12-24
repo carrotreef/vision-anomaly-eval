@@ -1,0 +1,9 @@
+scope,category,count,positives,negatives,auroc,average_precision,tp,tn,fp,fn,precision,recall,f1,fpr,aupro,aupro_fpr_limit,connectivity,regions,categories
+image,,4,2,2,0.75,0.8333333333333333,1,1,1,1,0.5,0.5,0.5,0.5,,,,,
+image_category,assembly,2,1,1,0.0,0.5,0,0,1,1,0.0,0.0,0.0,1.0,,,,,
+image_category,surface,2,1,1,1.0,1.0,1,1,0,0,1.0,1.0,1.0,0.0,,,,,
+image_category_macro,,,,,0.5,0.75,,,,,,,,0.5,,,,,2
+image_delta,,,,,0.25,0.08333333333333326,0,0,0,0,0.0,0.0,0.0,0.0,,,,,
+image_category_delta,assembly,,,,-1.0,-0.5,-1,-1,1,1,-1.0,-1.0,-1.0,1.0,,,,,
+image_category_delta,surface,,,,1.0,0.5,1,1,-1,-1,1.0,1.0,1.0,-1.0,,,,,
+image_category_macro_delta,,,,,0.0,0.0,,,,,,,,0.0,,,,,

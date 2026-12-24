@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "split_audit": {
     "counts": {
       "train": 8,
@@ -154,8 +154,11 @@
     "average_precision": 0.897706679146003,
     "aupro": 0.913725490196079
   },
+  "input_sha256": "4170a3013f37892496bd12f17030ac0aff69c45effd25317b586c0d13748dc13",
+  "run_tag": null,
   "gates": {
     "checks": {},
-    "pass": true
+    "configured": false,
+    "pass": null
   }
 }
