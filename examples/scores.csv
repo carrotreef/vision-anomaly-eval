@@ -1,0 +1,8 @@
+id,split,group,label,score,category
+tr-1,train,obj-1,,,
+cal-1,calibration,obj-2,0,0.2,
+cal-2,calibration,obj-3,0,0.4,
+test-1,test,obj-4,0,0.1,surface
+test-2,test,obj-5,1,0.8,surface
+test-3,test,obj-6,1,0.3,assembly
+test-4,test,obj-7,0,0.5,assembly

@@ -1,0 +1,161 @@
+{
+  "schema_version": 1,
+  "split_audit": {
+    "counts": {
+      "train": 8,
+      "calibration": 40,
+      "test": 60
+    },
+    "unique_ids": true,
+    "groups_checked": true,
+    "unique_groups": 108
+  },
+  "calibration": {
+    "target_fpr": 0.05,
+    "normal_count": 40,
+    "threshold": 0.496,
+    "comparison": "score > threshold",
+    "observed_fpr": 0.05
+  },
+  "image": {
+    "count": 60,
+    "positives": 30,
+    "negatives": 30,
+    "auroc": 0.7277777777777777,
+    "average_precision": 0.7460991700617604,
+    "at_threshold": {
+      "tp": 15,
+      "tn": 23,
+      "fp": 7,
+      "fn": 15,
+      "precision": 0.6818181818181818,
+      "recall": 0.5,
+      "f1": 0.5769230769230769,
+      "fpr": 0.23333333333333334
+    }
+  },
+  "pixel": {
+    "count": 540,
+    "positives": 30,
+    "negatives": 510,
+    "auroc": 0.9741830065359477,
+    "average_precision": 0.8975039806936358,
+    "images_with_maps": 60,
+    "aupro": 0.9139433551198253,
+    "aupro_fpr_limit": 0.3,
+    "connectivity": 8,
+    "regions": 30,
+    "negative_pixels": 510,
+    "pro_at_fpr_limit_interpolated": 1.0,
+    "attainable_at_fpr_limit": {
+      "fpr": 0.2980392156862745,
+      "pro": 1.0,
+      "pixel_recall": 1.0
+    },
+    "aupro_undefined_reason": null
+  },
+  "by_category": {
+    "assembly": {
+      "count": 30,
+      "positives": 15,
+      "negatives": 15,
+      "auroc": 0.84,
+      "average_precision": 0.8533695933695934,
+      "at_threshold": {
+        "tp": 11,
+        "tn": 11,
+        "fp": 4,
+        "fn": 4,
+        "precision": 0.7333333333333333,
+        "recall": 0.7333333333333333,
+        "f1": 0.7333333333333333,
+        "fpr": 0.26666666666666666
+      }
+    },
+    "surface": {
+      "count": 30,
+      "positives": 15,
+      "negatives": 15,
+      "auroc": 0.6133333333333333,
+      "average_precision": 0.6316213828971267,
+      "at_threshold": {
+        "tp": 4,
+        "tn": 12,
+        "fp": 3,
+        "fn": 11,
+        "precision": 0.5714285714285714,
+        "recall": 0.26666666666666666,
+        "f1": 0.36363636363636365,
+        "fpr": 0.2
+      }
+    }
+  },
+  "image_category_macro": {
+    "categories": 2,
+    "defined_categories": {
+      "auroc": 2,
+      "average_precision": 2,
+      "fpr": 2
+    },
+    "auroc": 0.7266666666666666,
+    "average_precision": 0.7424954881333601,
+    "fpr": 0.23333333333333334
+  },
+  "pixel_by_category": {
+    "assembly": {
+      "count": 270,
+      "positives": 15,
+      "negatives": 255,
+      "auroc": 0.9749019607843137,
+      "average_precision": 0.9005672149744752,
+      "images_with_maps": 30,
+      "aupro": 0.9163398692810464,
+      "aupro_fpr_limit": 0.3,
+      "connectivity": 8,
+      "regions": 15,
+      "negative_pixels": 255,
+      "pro_at_fpr_limit_interpolated": 1.0,
+      "attainable_at_fpr_limit": {
+        "fpr": 0.29411764705882354,
+        "pro": 1.0,
+        "pixel_recall": 1.0
+      },
+      "aupro_undefined_reason": null
+    },
+    "surface": {
+      "count": 270,
+      "positives": 15,
+      "negatives": 255,
+      "auroc": 0.9733333333333334,
+      "average_precision": 0.8948461433175308,
+      "images_with_maps": 30,
+      "aupro": 0.9111111111111114,
+      "aupro_fpr_limit": 0.3,
+      "connectivity": 8,
+      "regions": 15,
+      "negative_pixels": 255,
+      "pro_at_fpr_limit_interpolated": 1.0,
+      "attainable_at_fpr_limit": {
+        "fpr": 0.2980392156862745,
+        "pro": 1.0,
+        "pixel_recall": 1.0
+      },
+      "aupro_undefined_reason": null
+    }
+  },
+  "pixel_category_macro": {
+    "categories": 2,
+    "defined_categories": {
+      "auroc": 2,
+      "average_precision": 2,
+      "aupro": 2
+    },
+    "auroc": 0.9741176470588235,
+    "average_precision": 0.897706679146003,
+    "aupro": 0.913725490196079
+  },
+  "gates": {
+    "checks": {},
+    "pass": true
+  }
+}
