@@ -1,6 +1,6 @@
 # Vision Anomaly Eval
 
-**Evaluate an anomaly detector before shipping it.** Compare image-level and pixel-level anomaly scores without loading the detector or its training data. Freeze the threshold on normal calibration samples, audit split leakage, report per-category errors and region-level localization, and enforce acceptance criteria in CI.
+**Evaluate an anomaly detector before shipping it.** Compare image-level and pixel-level anomaly scores without loading the detector or its training data. Freeze the threshold on normal calibration samples, audit split leakage, report per-category errors and region-level localization, compare matched model releases with grouped uncertainty, and enforce acceptance criteria in CI.
 
 **Python 3.10+ · Zero runtime dependencies · CPU only · JSONL / CSV · AUPRO@0.30**
 
@@ -29,10 +29,27 @@ vision-anomaly-eval --help
 Run the following on a fixed, independently labeled test set produced by your own detector:
 
 ```sh
-vision-anomaly-eval evaluate detector-scores.jsonl --require-groups --target-fpr 0.05 --min-image-auroc 0.9 --max-test-fpr 0.08 --json report.json
+vision-anomaly-eval evaluate detector-scores.jsonl --require-groups --target-fpr 0.05 --min-image-auroc 0.9 --min-image-ap 0.8 --min-image-recall 0.9 --max-test-fpr 0.08 --max-test-fn 3 --json report.json
 ```
 
-If aligned test masks and score maps are available, add `--min-pixel-aupro 0.8 --connectivity 8` to enforce a localization gate. The AUPRO gate fails if localization is undefined or maps are missing. Select acceptance criteria before looking at the test results. Exit code **0** means all enabled checks passed, **1** means a metric gate failed (the report is still written), and **2** means an input or I/O error. Without metric gates, a valid evaluation returns 0.
+If aligned test masks and score maps are available, add `--min-pixel-aupro 0.8 --connectivity 8` to enforce a localization gate. The AUPRO gate fails if localization is undefined or maps are missing. Select acceptance criteria before looking at the test results. Exit code **0** means all enabled checks passed, **1** means a metric gate failed (the report is still written), and **2** means an input or I/O error. Without configured gates, a valid run returns 0, with `gates.configured=false` and `gates.pass=null` (report schema v2). Recall and FN gates use the frozen image threshold. If the test set has no anomalous images, the recall/AP/FN gates fail instead of treating absent defects as successful detection.
+
+### Compare two model releases
+
+Use the original score files, not independently generated reports:
+
+```sh
+vision-anomaly-eval evaluate candidate.jsonl --baseline-scores baseline.jsonl --bootstrap-resamples 1000 --bootstrap-seed 42 --max-category-auroc-drop 0.02 --run-tag candidate-v3 --json comparison.json --csv comparison.csv
+```
+
+- Train, calibration and test IDs must match exactly, including labels, categories and groups when present. Test mask availability, native shapes and GT values must match. Record order and model predictions may differ. Each model derives its own image cutoff from the same normal calibration samples and the same target FPR. The test set never sets either cutoff.
+- `comparison` gives candidate-minus-baseline deltas for image AUROC/AP and frozen-threshold confusion metrics, pixel AUROC/AP/AUPRO (same connectivity), categories, and their macro summaries. Missing or undefined metrics produce `null`, never fabricated zeros. Pixel operating-point deltas are excluded because pixel cutoffs must be model-specific. The CSV includes delta rows; JSON also includes baseline calibration and uncertainty. Positive FPR/FN deltas are worse.
+- `--max-category-auroc-drop` measures the largest nonnegative reduction in single-category image AUROC. The gate fails when categories are absent or any category has undefined AUROC; the report shows defined-category counts.
+- Grouped paired bootstrap draws G test groups with replacement, where G is the number of distinct test group IDs. All views from a drawn group appear together, with identical draws for candidate and baseline. Percentile 95% CIs (linear quantiles at 2.5% and 97.5%) are computed for pooled test image AUROC/AP deltas. Calibration and training rows are not sampled. AUROC needs both classes, AP needs positives; degenerate rounds are excluded per metric and valid/invalid counts are reported. CI is null for fewer than two groups or fewer than two valid rounds; fewer than 100 valid rounds is flagged. The interval is conditional on fixed models, observed test-group composition and representative independent groups; it does not capture training or calibration variance. Defaults: 1000 rounds, seed 42, maximum 10,000. Set 0 rounds for point comparison only if group IDs are unavailable.
+- CLI reports contain SHA-256 of the exact original input bytes (also the baseline input hash). The optional run tag is a 1–64 character simple label (ASCII letters, digits, dot, underscore, hyphen; start alphanumeric), not an account/path. Use a public-safe label.
+- The [synthetic example comparison](examples/compare-report.json) shows why aggregate scores alone cannot replace per-category gates. Reproduce it with:
+  `vision-anomaly-eval evaluate examples/scores.csv --baseline-scores examples/baseline-scores.csv --bootstrap-resamples 1000 --bootstrap-seed 42 --run-tag synthetic-comparison --json compare.json --csv compare.csv`.
+  Only four synthetic test groups are used here to exercise the contract; these are not detector quality results.
 
 ## Input format
 
@@ -82,11 +99,16 @@ Reports contain aggregate values and supplied category names, not sample IDs, gr
 
 ```python
 from pathlib import Path
-from vision_anomaly_eval import read_rows, evaluate, gates
+from vision_anomaly_eval import read_rows, read_rows_with_sha256, evaluate, compare, gates
 
 report = evaluate(read_rows(Path("detector-scores.jsonl")), target_fpr=0.05, require_groups=True)
 decision = gates(report, min_image_auroc=0.9, min_pixel_aupro=0.8)
 print(decision)
+
+candidate, digest = read_rows_with_sha256(Path("candidate.jsonl"))
+baseline = read_rows(Path("baseline.jsonl"))
+result = compare(candidate, baseline, bootstrap_resamples=1000, bootstrap_seed=42)
+print(result["comparison"]["bootstrap"])
 ```
 
 ```sh
@@ -102,7 +124,11 @@ python -m unittest discover -s tests -v
 - 实际使用时替换为自己的检测器预测和标注，正常校准集和测试集必须独立。多视角图像可共享物体 `group`，禁止跨集合。校准得到的是样本内经验阈值，不等同于真实生产误报保证。
 - `--connectivity 4` 或 `8` 指定每张 GT 掩码的连通区域定义。AUPRO 对每个缺陷连通区域等权，用所有 GT 负像素计算微平均 FPR（含缺陷图背景），相同预测分数整组扫描、在 FPR=0.30 对曲线线性截断、梯形积分并除以 0.30。没有正区域或负像素时为 null。恒定预测的 AUROC 为 0.5（两类齐全时），AP 等于正像素比例；不把类别不平衡误作准确率。
 - JSON 同时记录全局 pooled 与类别 macro 结果，宏平均注明每项有效类别数。可传入外部正常校准集预先确定的 `--pixel-threshold`，导出正常测试图像的逐图误报像素比例宏均值、最大值和像素 pooled FPR；不在测试集上选部署阈值。
-- 返回码 0/1/2 分别表示通过、指标门禁失败、输入或 IO 错误。可用 `--min-pixel-aupro` 设置定位门禁。统计未定义的指标保留空值，不自动填零；不会隐式缩放错位掩码。
+- `--baseline-scores old.jsonl` 对比同一组训练/校准/测试样本的两套原始分数，严格按 ID 检查类别、标签、组和 GT 掩码形状与内容，报告图像/像素/类别差值（新减旧），两个模型各自在同一校准样本上冻结阈值。
+- 默认按 test 的 group 成组配对 bootstrap 1000 次，同组视角一起重采样，同一轮两个模型使用相同样本；报告 AUROC/AP 差值的 95% 百分位区间与有效次数。退化轮次按指标略去，不够两组或两轮有效值时区间为 null。参数 `--bootstrap-resamples 0` 表示仅点估计；不把校准样本用于 bootstrap，也不把该区间等同训练不确定性。
+- `--min-image-recall`、`--min-image-ap`、`--max-test-fn` 检查漏检/AP；`--max-category-auroc-drop` 防止类别退化被总均值掩盖，任何类别 AUROC 未定义则不放行。
+- JSON 记录实际输入字节 SHA-256 和可选安全 `--run-tag`，无原始 ID、组名、分数列表或文件路径。
+- 返回码 0/1/2 分别表示有效报告/门禁通过、指标门禁失败、输入或 IO 错误。可用 `--min-pixel-aupro` 设置定位门禁。未配置门禁为 `configured=false, pass=null`，统计未定义的指标保留空值，不自动填零；不会隐式缩放错位掩码。
 - 项目不依赖模型权重、GPU、外部数据集或推理接口。
 
 ## Provenance and license

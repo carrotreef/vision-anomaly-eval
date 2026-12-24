@@ -1,0 +1,198 @@
+{
+  "schema_version": 2,
+  "split_audit": {
+    "counts": {
+      "train": 1,
+      "calibration": 2,
+      "test": 4
+    },
+    "unique_ids": true,
+    "groups_checked": true,
+    "unique_groups": 7
+  },
+  "calibration": {
+    "target_fpr": 0.05,
+    "normal_count": 2,
+    "threshold": 0.4,
+    "comparison": "score > threshold",
+    "observed_fpr": 0.0
+  },
+  "image": {
+    "count": 4,
+    "positives": 2,
+    "negatives": 2,
+    "auroc": 0.75,
+    "average_precision": 0.8333333333333333,
+    "at_threshold": {
+      "tp": 1,
+      "tn": 1,
+      "fp": 1,
+      "fn": 1,
+      "precision": 0.5,
+      "recall": 0.5,
+      "f1": 0.5,
+      "fpr": 0.5
+    }
+  },
+  "pixel": null,
+  "by_category": {
+    "assembly": {
+      "count": 2,
+      "positives": 1,
+      "negatives": 1,
+      "auroc": 0.0,
+      "average_precision": 0.5,
+      "at_threshold": {
+        "tp": 0,
+        "tn": 0,
+        "fp": 1,
+        "fn": 1,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "fpr": 1.0
+      }
+    },
+    "surface": {
+      "count": 2,
+      "positives": 1,
+      "negatives": 1,
+      "auroc": 1.0,
+      "average_precision": 1.0,
+      "at_threshold": {
+        "tp": 1,
+        "tn": 1,
+        "fp": 0,
+        "fn": 0,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "fpr": 0.0
+      }
+    }
+  },
+  "image_category_macro": {
+    "categories": 2,
+    "defined_categories": {
+      "auroc": 2,
+      "average_precision": 2,
+      "fpr": 2
+    },
+    "auroc": 0.5,
+    "average_precision": 0.75,
+    "fpr": 0.5
+  },
+  "pixel_by_category": {},
+  "pixel_category_macro": null,
+  "comparison": {
+    "delta_convention": "candidate_minus_baseline",
+    "matched_splits": {
+      "train": 1,
+      "calibration": 2,
+      "test": 4
+    },
+    "baseline_calibration": {
+      "target_fpr": 0.05,
+      "normal_count": 2,
+      "threshold": 0.7,
+      "comparison": "score > threshold",
+      "observed_fpr": 0.0
+    },
+    "image": {
+      "auroc": 0.25,
+      "average_precision": 0.08333333333333326,
+      "at_threshold": {
+        "tp": 0,
+        "tn": 0,
+        "fp": 0,
+        "fn": 0,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "fpr": 0.0
+      }
+    },
+    "pixel": null,
+    "by_category": {
+      "assembly": {
+        "image": {
+          "auroc": -1.0,
+          "average_precision": -0.5,
+          "at_threshold": {
+            "tp": -1,
+            "tn": -1,
+            "fp": 1,
+            "fn": 1,
+            "precision": -1.0,
+            "recall": -1.0,
+            "f1": -1.0,
+            "fpr": 1.0
+          }
+        },
+        "pixel": null
+      },
+      "surface": {
+        "image": {
+          "auroc": 1.0,
+          "average_precision": 0.5,
+          "at_threshold": {
+            "tp": 1,
+            "tn": 1,
+            "fp": -1,
+            "fn": -1,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "fpr": -1.0
+          }
+        },
+        "pixel": null
+      }
+    },
+    "image_category_macro": {
+      "auroc": 0.0,
+      "average_precision": 0.0,
+      "fpr": 0.0
+    },
+    "pixel_category_macro": null,
+    "bootstrap": {
+      "configured": true,
+      "method": "paired_group_percentile",
+      "confidence": 0.95,
+      "seed": 42,
+      "cluster_count": 4,
+      "requested_resamples": 1000,
+      "attempted_resamples": 1000,
+      "metrics": {
+        "auroc": {
+          "valid_resamples": 879,
+          "invalid_resamples": 121,
+          "ci95": [
+            -1.0,
+            1.0
+          ],
+          "undefined_reason": null,
+          "low_valid_resamples": false
+        },
+        "average_precision": {
+          "valid_resamples": 947,
+          "invalid_resamples": 53,
+          "ci95": [
+            -0.6666666666666667,
+            0.75
+          ],
+          "undefined_reason": null,
+          "low_valid_resamples": false
+        }
+      }
+    },
+    "baseline_input_sha256": "9cadf2e7bd9b8ecb8289a00f95993dae524c56e4b1011cf29abd20c823cbdd9f"
+  },
+  "input_sha256": "d007e7b23f00cc594522799b7fff418897dacf4b093a17916b88902d0bb283af",
+  "run_tag": "synthetic-comparison",
+  "gates": {
+    "checks": {},
+    "configured": false,
+    "pass": null
+  }
+}

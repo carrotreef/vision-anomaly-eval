@@ -1,5 +1,5 @@
 """Offline model-independent visual anomaly evaluation."""
-from .core import InputError, evaluate, gates, read_rows
+from .core import InputError, compare, evaluate, gates, read_rows, read_rows_with_sha256
 
-__all__ = ["InputError", "evaluate", "gates", "read_rows"]
-__version__ = "0.2.0"
+__all__ = ["InputError", "compare", "evaluate", "gates", "read_rows", "read_rows_with_sha256"]
+__version__ = "0.3.0"

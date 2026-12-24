@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import json
 import math
+import random
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -26,42 +29,71 @@ def _unique_object(pairs):
     return result
 
 
+class _HashReader(io.RawIOBase):
+    """Hash precisely the original bytes consumed by the parser."""
+    def __init__(self, raw, digest):
+        self.raw = raw
+        self.digest = digest
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        n = self.raw.readinto(buffer)
+        if n:
+            self.digest.update(memoryview(buffer)[:n])
+        return n
+
+
+def _parse_rows(path, handle):
+    if path.suffix.lower() == ".csv":
+        reader = csv.DictReader(handle, strict=True)
+        fields = reader.fieldnames or []
+        if len(fields) != len(set(fields)):
+            raise InputError("duplicate CSV column")
+        if not {"id", "split"} <= set(fields) or set(fields) - (_FIELDS - {"mask", "score_map"}):
+            raise InputError("invalid CSV header (required: id, split)")
+        rows = []
+        for line, row in enumerate(reader, 2):
+            if None in row or None in row.values():
+                raise InputError(f"CSV row {line}: wrong field count")
+            item = {k: v for k, v in row.items() if v != ""}
+            try:
+                if "label" in item:
+                    item["label"] = int(item["label"])
+                if "score" in item:
+                    item["score"] = float(item["score"])
+            except ValueError:
+                raise InputError(f"CSV row {line}: invalid label or score") from None
+            rows.append(item)
+        return rows
+    if path.suffix.lower() != ".jsonl":
+        raise InputError("use a .jsonl or .csv file")
+    rows = []
+    for line, raw in enumerate(handle, 1):
+        if not raw.strip():
+            continue
+        try:
+            rows.append(json.loads(raw, object_pairs_hook=_unique_object))
+        except (ValueError, TypeError):
+            raise InputError(f"JSONL line {line}: invalid JSON or duplicate key") from None
+    return rows
+
+
+def read_rows_with_sha256(path: Path):
+    """Return input rows and the SHA-256 of the same consumed byte stream."""
+    path = Path(path)
+    digest = hashlib.sha256()
+    with path.open("rb") as raw:
+        with io.TextIOWrapper(io.BufferedReader(_HashReader(raw, digest)),
+                              encoding="utf-8-sig", newline="") as handle:
+            rows = _parse_rows(path, handle)
+    return rows, digest.hexdigest()
+
+
 def read_rows(path: Path) -> list[dict[str, Any]]:
     """Read JSONL (including optional maps) or CSV (image scores only)."""
-    path = Path(path)
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        if path.suffix.lower() == ".csv":
-            reader = csv.DictReader(handle, strict=True)
-            fields = reader.fieldnames or []
-            if len(fields) != len(set(fields)):
-                raise InputError("duplicate CSV column")
-            if not {"id", "split"} <= set(fields) or set(fields) - (_FIELDS - {"mask", "score_map"}):
-                raise InputError("invalid CSV header (required: id, split)")
-            rows = []
-            for line, row in enumerate(reader, 2):
-                if None in row or None in row.values():
-                    raise InputError(f"CSV row {line}: wrong field count")
-                item = {k: v for k, v in row.items() if v != ""}
-                try:
-                    if "label" in item:
-                        item["label"] = int(item["label"])
-                    if "score" in item:
-                        item["score"] = float(item["score"])
-                except ValueError:
-                    raise InputError(f"CSV row {line}: invalid label or score") from None
-                rows.append(item)
-            return rows
-        if path.suffix.lower() != ".jsonl":
-            raise InputError("use a .jsonl or .csv file")
-        rows = []
-        for line, raw in enumerate(handle, 1):
-            if not raw.strip():
-                continue
-            try:
-                rows.append(json.loads(raw, object_pairs_hook=_unique_object))
-            except (ValueError, TypeError):
-                raise InputError(f"JSONL line {line}: invalid JSON or duplicate key") from None
-        return rows
+    return read_rows_with_sha256(path)[0]
 
 
 def _label(value: Any) -> int:
@@ -362,13 +394,7 @@ def _category_macro(category_reports, *, pixel=False):
     return result
 
 
-def evaluate(rows, *, target_fpr=0.05, require_groups=False, connectivity=8,
-             pixel_threshold=None):
-    """Evaluate precomputed scores using calibration-only normal cutoff.
-
-    Connectivity controls only region labels, not pixel AUROC/AP. A fixed
-    pixel threshold, when requested, must be supplied by the caller.
-    """
+def _evaluation_options(target_fpr, connectivity, pixel_threshold):
     if type(connectivity) is not int or connectivity not in (4, 8):
         raise InputError("connectivity must be 4 or 8")
     if pixel_threshold is not None:
@@ -376,7 +402,18 @@ def evaluate(rows, *, target_fpr=0.05, require_groups=False, connectivity=8,
     target_fpr = _score(target_fpr)
     if not 0 < target_fpr < 1:
         raise InputError("target_fpr must be between 0 and 1")
-    parts, group_count, unique_groups = validate(rows, require_groups=require_groups)
+    return target_fpr, pixel_threshold
+
+
+def evaluate(rows, *, target_fpr=0.05, require_groups=False, connectivity=8,
+             pixel_threshold=None):
+    """Evaluate using calibration-only image cutoff; pixel cutoff is external."""
+    target_fpr, pixel_threshold = _evaluation_options(target_fpr, connectivity, pixel_threshold)
+    validated = validate(rows, require_groups=require_groups)
+    return _evaluate_validated(*validated, target_fpr, connectivity, pixel_threshold)
+
+
+def _evaluate_validated(parts, group_count, unique_groups, target_fpr, connectivity, pixel_threshold):
     normals = sorted(row["score"] for row in parts["calibration"])
     # A strict '>' at the (n-floor(n*alpha))-th ascending score makes
     # the observed calibration FPR <= alpha, including score ties.
@@ -389,7 +426,7 @@ def evaluate(rows, *, target_fpr=0.05, require_groups=False, connectivity=8,
         if "category" in row:
             categories[row["category"]].append(row)
     report = {
-        "schema_version": 1,
+        "schema_version": 2,
         "split_audit": {
             "counts": {name: len(parts[name]) for name in ("train", "calibration", "test")},
             "unique_ids": True,
@@ -419,12 +456,164 @@ def evaluate(rows, *, target_fpr=0.05, require_groups=False, connectivity=8,
     return report
 
 
-def gates(report, *, min_image_auroc=None, max_test_fpr=None, min_pixel_aupro=None):
+
+
+def _match_splits(candidate, baseline):
+    """Require strictly matching provenance/ground truth; score values may differ."""
+    counts = {}
+    paired = []
+    for split in ("train", "calibration", "test"):
+        a = {item["id"]: item for item in candidate[split]}
+        b = {item["id"]: item for item in baseline[split]}
+        if a.keys() != b.keys():
+            raise InputError(f"baseline {split} sample IDs do not match")
+        counts[split] = len(a)
+        for sample_id in sorted(a):
+            item, ref = a[sample_id], b[sample_id]
+            for key in ("label", "category", "group"):
+                if item.get(key) != ref.get(key):
+                    raise InputError(f"baseline {split} {key} does not match")
+            if split == "test":
+                if ("pixel_labels" in item) != ("pixel_labels" in ref):
+                    raise InputError("baseline test map coverage does not match")
+                if (item.get("pixel_shape") != ref.get("pixel_shape")
+                        or item.get("pixel_labels") != ref.get("pixel_labels")):
+                    raise InputError("baseline test mask shape or values do not match")
+                paired.append((item, ref))
+    return counts, paired
+
+
+def _difference(new, old):
+    return new - old if new is not None and old is not None else None
+
+
+def _metric_deltas(candidate, baseline, metrics):
+    if candidate is None or baseline is None:
+        return None
+    return {key: _difference(candidate.get(key), baseline.get(key)) for key in metrics}
+
+
+def _image_deltas(candidate, baseline):
+    result = _metric_deltas(candidate, baseline, ("auroc", "average_precision"))
+    result["at_threshold"] = _metric_deltas(candidate["at_threshold"], baseline["at_threshold"],
+                                            ("tp", "tn", "fp", "fn", "precision", "recall", "f1", "fpr"))
+    return result
+
+
+def _pixel_deltas(candidate, baseline):
+    # Pixel threshold operations require independent model-specific cutoffs.
+    # Compare ranking metrics only; never apply the candidate cutoff to baseline.
+    return _metric_deltas(candidate, baseline, ("auroc", "average_precision", "aupro"))
+
+
+def _percentile(values, level):
+    ordered = sorted(values)
+    at = level * (len(ordered) - 1)
+    low = math.floor(at)
+    high = math.ceil(at)
+    return ordered[low] + (ordered[high] - ordered[low]) * (at - low)
+
+
+def _bootstrap(pairs, resamples, seed):
+    groups = defaultdict(list)
+    for candidate, baseline in pairs:
+        if "group" in candidate:
+            groups[candidate["group"]].append((candidate["label"], candidate["score"], baseline["score"]))
+    metrics = ("auroc", "average_precision")
+    values = {metric: [] for metric in metrics}
+    reason = None
+    attempted = 0
+    if resamples == 0:
+        reason = "not_configured"
+    elif len(groups) < 2:
+        reason = "fewer_than_two_test_groups"
+    else:
+        # Stable ordering makes the pairing and seeded sampling independent of
+        # input row order. All views in each sampled group move together.
+        clusters = [groups[key] for key in sorted(groups)]
+        rng = random.Random(seed)
+        for _ in range(resamples):
+            sampled = [item for _ in range(len(clusters))
+                       for item in clusters[rng.randrange(len(clusters))]]
+            labels, new, old = zip(*sampled)
+            candidate = ranking_metrics(labels, new)
+            baseline = ranking_metrics(labels, old)
+            attempted += 1
+            for metric in metrics:
+                delta = _difference(candidate[metric], baseline[metric])
+                if delta is not None:
+                    values[metric].append(delta)
+    result = {"configured": resamples > 0, "method": "paired_group_percentile",
+              "confidence": 0.95, "seed": seed, "cluster_count": len(groups),
+              "requested_resamples": resamples, "attempted_resamples": attempted,
+              "metrics": {}}
+    for metric in metrics:
+        samples = values[metric]
+        valid = len(samples)
+        result["metrics"][metric] = {
+            "valid_resamples": valid, "invalid_resamples": attempted - valid,
+            "ci95": [_percentile(samples, .025), _percentile(samples, .975)]
+                    if valid >= 2 else None,
+            "undefined_reason": reason or ("fewer_than_two_valid_resamples" if valid < 2 else None),
+            "low_valid_resamples": attempted > 0 and valid < 100,
+        }
+    return result
+
+
+def compare(candidate_rows, baseline_rows, *, target_fpr=0.05, require_groups=False,
+            connectivity=8, pixel_threshold=None, bootstrap_resamples=1000, bootstrap_seed=42):
+    """Evaluate candidate and matched baseline; deltas are candidate minus baseline.
+
+    Image cutoffs are calibrated separately on the same normal sample IDs.
+    Bootstrap resamples whole matched test groups, never calibration samples.
+    """
+    if type(bootstrap_resamples) is not int or not 0 <= bootstrap_resamples <= 10000:
+        raise InputError("bootstrap_resamples must be an integer in [0, 10000]")
+    if type(bootstrap_seed) is not int:
+        raise InputError("bootstrap_seed must be an integer")
+    target_fpr, pixel_threshold = _evaluation_options(target_fpr, connectivity, pixel_threshold)
+    groups_required = require_groups or bootstrap_resamples > 0
+    valid = validate(candidate_rows, require_groups=groups_required)
+    ref = validate(baseline_rows, require_groups=groups_required)
+    counts, pairs = _match_splits(valid[0], ref[0])
+    candidate = _evaluate_validated(*valid, target_fpr, connectivity, pixel_threshold)
+    baseline = _evaluate_validated(*ref, target_fpr, connectivity, None)
+    candidate["comparison"] = {
+        "delta_convention": "candidate_minus_baseline",
+        "matched_splits": counts,
+        "baseline_calibration": baseline["calibration"],
+        "image": _image_deltas(candidate["image"], baseline["image"]),
+        "pixel": _pixel_deltas(candidate["pixel"], baseline["pixel"]),
+        "by_category": {
+            name: {
+                "image": _image_deltas(info, baseline["by_category"][name]),
+                "pixel": _pixel_deltas(candidate["pixel_by_category"].get(name),
+                                       baseline["pixel_by_category"].get(name)),
+            }
+            for name, info in candidate["by_category"].items()
+        },
+        "image_category_macro": _metric_deltas(candidate["image_category_macro"],
+                                               baseline["image_category_macro"],
+                                               ("auroc", "average_precision", "fpr")),
+        "pixel_category_macro": _metric_deltas(candidate["pixel_category_macro"],
+                                               baseline["pixel_category_macro"],
+                                               ("auroc", "average_precision", "aupro")),
+        "bootstrap": _bootstrap(pairs, bootstrap_resamples, bootstrap_seed),
+    }
+    return candidate
+
+
+def gates(report, *, min_image_auroc=None, max_test_fpr=None, min_pixel_aupro=None,
+          min_image_recall=None, min_image_ap=None, max_test_fn=None,
+          max_category_auroc_drop=None):
     results = {}
+    image = report["image"]
     for name, limit, measured, meets in (
-        ("min_image_auroc", min_image_auroc, report["image"]["auroc"], lambda x, l: x >= l),
-        ("max_test_fpr", max_test_fpr, report["image"]["at_threshold"]["fpr"], lambda x, l: x <= l),
+        ("min_image_auroc", min_image_auroc, image["auroc"], lambda x, l: x >= l),
+        ("max_test_fpr", max_test_fpr, image["at_threshold"]["fpr"], lambda x, l: x <= l),
         ("min_pixel_aupro", min_pixel_aupro, (report.get("pixel") or {}).get("aupro"), lambda x, l: x >= l),
+        ("min_image_recall", min_image_recall, image["at_threshold"]["recall"], lambda x, l: x >= l),
+        ("min_image_ap", min_image_ap, image["average_precision"], lambda x, l: x >= l),
     ):
         if limit is not None:
             limit = _score(limit)
@@ -432,4 +621,26 @@ def gates(report, *, min_image_auroc=None, max_test_fpr=None, min_pixel_aupro=No
                 raise InputError(f"{name} must be in [0, 1]")
             results[name] = {"limit": limit, "value": measured,
                              "pass": measured is not None and meets(measured, limit)}
-    return {"checks": results, "pass": all(row["pass"] for row in results.values())}
+    if max_test_fn is not None:
+        if type(max_test_fn) is not int or max_test_fn < 0:
+            raise InputError("max_test_fn must be a nonnegative integer")
+        # No anomalous test images is not evidence of zero missed defects.
+        measured = image["at_threshold"]["fn"] if image["positives"] else None
+        results["max_test_fn"] = {"limit": max_test_fn, "value": measured,
+                                  "pass": measured is not None and measured <= max_test_fn}
+    if max_category_auroc_drop is not None:
+        limit = _score(max_category_auroc_drop)
+        if not 0 <= limit <= 1:
+            raise InputError("max_category_auroc_drop must be in [0, 1]")
+        if "comparison" not in report:
+            raise InputError("max_category_auroc_drop requires baseline scores")
+        deltas = [row["image"]["auroc"] for row in report["comparison"]["by_category"].values()]
+        defined = [value for value in deltas if value is not None]
+        measured = max(0.0, -min(defined)) if deltas and len(defined) == len(deltas) else None
+        results["max_category_auroc_drop"] = {
+            "limit": limit, "value": measured, "categories": len(deltas),
+            "defined_categories": len(defined),
+            "pass": measured is not None and measured <= limit,
+        }
+    return {"checks": results, "configured": bool(results),
+            "pass": all(row["pass"] for row in results.values()) if results else None}

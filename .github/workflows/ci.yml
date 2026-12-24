@@ -17,3 +17,4 @@ jobs:
       - run: vision-anomaly-eval demo demo.jsonl
       - run: vision-anomaly-eval evaluate demo.jsonl --require-groups --json report.json --csv report.csv
       - run: vision-anomaly-eval evaluate examples/scores.csv --require-groups
+      - run: vision-anomaly-eval evaluate examples/scores.csv --baseline-scores examples/baseline-scores.csv --bootstrap-resamples 20 --run-tag ci --max-category-auroc-drop 1 --min-image-recall 0 --min-image-ap 0 --max-test-fn 2 --json comparison.json
